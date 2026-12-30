@@ -17,12 +17,12 @@ return new class extends Migration
             $table->string('province');
             $table->string('type');
             $table->string('city_name');
-            $table->string('postal_code')->nullable(); #buat safety cek beberapa kota apabila tidak ada kodepos
-            
+            $table->string('postal_code')->nullable(); // buat safety cek beberapa kota apabila tidak ada kodepos
+
             $table->foreign('province_id')->references('province_id')->on('provinces')->onDelete('cascade');
             $table->softDeletes();
             $table->timestamps();
-            
+
         });
     }
 

@@ -12,7 +12,17 @@ class Province extends Model
     use SoftDeletes;
 
     protected $primaryKey = 'province_id';
+
     protected $fillable = ['province'];
+
+    /** Bentuk respons API: sama seperti RajaOngkir, semua nilai berupa string. */
+    public function toApi(): array
+    {
+        return [
+            'province_id' => (string) $this->province_id,
+            'province' => $this->province,
+        ];
+    }
 
     // Definisikan relasi dengan cities (banyak kota dimiliki oleh satu provinsi)
     public function cities()

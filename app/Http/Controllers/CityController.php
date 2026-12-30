@@ -7,27 +7,25 @@ use Illuminate\Http\Request;
 
 class CityController extends Controller
 {
-    protected $city;
+    public function __construct(protected CityInterface $city) {}
 
-    public function __construct(CityInterface $city)
+    public function index(Request $request)
     {
-        $this->city = $city;
-    }
-
-    public function index()
-    {
-        $citys = $this->city->all();
-        return response()->json($citys);
+        return $this->listResponse(
+            $request,
+            fn (array $filters) => $this->city->all($filters),
+            ['province_id' => 'sometimes|integer|min:1'],
+        );
     }
 
     public function show($id)
     {
         $city = $this->city->find($id);
 
-        if (!$city) {
+        if (! $city) {
             return response()->json(['message' => 'City not found'], 404);
         }
 
-        return response()->json($city);
+        return response()->json($city->toApi());
     }
 }

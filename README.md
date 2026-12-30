@@ -1,94 +1,125 @@
+# ongkir-api
 
-# Implementasi Raja Ongkir API
+API Laravel yang menyimpan daftar provinsi dan kota dari RajaOngkir lalu menyajikannya lewat
+endpoint pencarian dengan autentikasi JWT. Data disajikan dari database sendiri; RajaOngkir
+hanya dipanggil saat sinkronisasi.
 
-Implementasi Raja Ongkir API paket starter untuk fetch data kota dan provinsi.
+Proyek ini belum menghitung ongkos kirim.
 
-  
+## Kebutuhan
 
-## Persyaratan Instalasi
+- PHP 8.3 atau lebih baru (diuji dengan 8.4) dan Composer 2
+- MySQL, atau SQLite untuk mencoba
 
-  
+## Pemasangan
 
-- **PHP**: versi 8+
-
-- **Composer**
-
-- **Database**: MySQL
-
-  
-
-## Cara Instalasi
-
-  
-
-1. Clone repositori.
-
-2. Buka direktori.
-
-3. Jalankan `composer install`.
-
-4. Salin berkas `.env.example` ke `.env` dan sesuaikan konfigurasi database.
-
-5. Jalankan `php artisan migrate`.
-
-6. Jalankan `php artisan db:seed` untuk menyertakan data dummy.
-
-7. Jalankan `php artisan fetch:rajaongkir_prov_city` untuk mengambil data kota dan provinsi dari API Raja Ongkir.
-
-8. Jalankan `php artisan jwt:secret` untuk generate key JWT pada `.env`
-
-  
-
-## Setting ENV
-
-  
-
-Pastikan Anda memiliki konfigurasi berikut di berkas `.env` Anda:
-
-  
-
-```makefile
-
-RAJAONGKIR_API_KEY=<token anda>
-
-RAJAONGKIR_API_URI=https://api.rajaongkir.com/starter/
-
-JWT_SECRET=<key jwt>
+```bash
+composer install
+cp .env.example .env            # sesuaikan database dan RAJAONGKIR_API_KEY
+php artisan key:generate
+php artisan jwt:secret
+php artisan migrate
+php artisan user:create admin@contoh.test   # sandi ditanyakan, minimal 12 karakter
+php artisan fetch:rajaongkir_prov_city
+php artisan serve
 ```
 
-## Akun Dummy
+Tidak ada akun bawaan. `user:create` dengan email yang sudah ada mengganti sandinya.
 
-Untuk login, gunakan detail berikut:
+## Konfigurasi
 
-```makefile
-Email: hehe@hehe.com
-Password: hehe
+| Variabel | Kegunaan |
+| --- | --- |
+| `RAJAONGKIR_API_KEY` | Kunci Shipping Cost API dari <https://collaborator.komerce.id> |
+| `RAJAONGKIR_BASE_URL` | Bawaan `https://rajaongkir.komerce.id/api/v1` |
+| `JWT_SECRET` | Diisi oleh `php artisan jwt:secret` |
+| `JWT_TTL` | Umur token dalam menit, bawaan 60 |
+| `TRUSTED_PROXIES` | IP reverse proxy, dipisah koma. Tanpa ini semua klien terlihat ber-IP proxy |
+| `CACHE_DRIVER` | Menyimpan pembatas percobaan masuk dan daftar token yang dicabut |
+
+Jangan menjalankan `php artisan cache:clear` sembarangan di server: token yang sudah logout akan
+berlaku lagi sampai kedaluwarsa. Untuk beban serentak gunakan `database` atau `redis`.
+
+## Endpoint
+
+Spesifikasi lengkap ada di [`docs/openapi.yaml`](docs/openapi.yaml). Semua selain login perlu
+header `Authorization: Bearer <token>`.
+
+| Metode | Jalur | Keterangan |
+| --- | --- | --- |
+| POST | `/api/login` | 3 kegagalan per email dan IP (20 per IP) lalu tunggu 30 menit |
+| POST | `/api/register` | Membuat akun lain; hanya untuk yang sudah masuk |
+| POST | `/api/logout` | Mencabut token |
+| POST | `/api/refresh` | Menukar token yang **belum** kedaluwarsa |
+| GET | `/api/search/provinces` | `?search=&per_page=&page=` |
+| GET | `/api/search/provinces/{id}` | |
+| GET | `/api/search/cities` | `?search=&province_id=&per_page=&page=` |
+| GET | `/api/search/cities/{id}` | |
+
+Semua parameter pencarian bersifat opsional. Tanpa `per_page` dan `page` seluruh data dikirim.
+Bila dipakai, isi tetap berupa array dan info halaman ada di header `X-Total-Count`,
+`X-Per-Page`, `X-Current-Page`, `X-Last-Page`.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/login -H 'Accept: application/json' \
+  -d email=admin@contoh.test -d password='sandi-anda'
+curl -s 'http://127.0.0.1:8000/api/search/cities?search=bandung' \
+  -H 'Accept: application/json' -H "Authorization: Bearer $TOKEN"
 ```
 
+## Sinkronisasi data
 
-## Endpoint API
+API lama `api.rajaongkir.com` sudah
+[dinyatakan tidak aktif](https://bantuan.komerce.id/id/article/update-raja-ongkir-per-1-juli-2025-o4ul7p/)
+sejak Juli 2025. Perintah `fetch:rajaongkir_prov_city` memakai endpoint pengganti
+`destination/province` dan `destination/city/{province_id}` (satu permintaan per provinsi,
+perhatikan kuota harian paket Anda).
 
-### Autentikasi
+Adaptornya ditulis mengikuti [dokumentasi resmi](https://rajaongkir.com/docs) dan diuji dengan
+respons tiruan. **Belum diuji dengan API asli.** Contoh respons kota di dokumentasi tampak berisi
+nama kecamatan, jadi periksa hasil sinkronisasi pertama sebelum dipakai.
 
--   **Login**: `POST /login` _(Apabila gagal login sebanyak 3 kali, tunggu 30 menit sebelum mencoba kembali)_
--   **Register**: `POST /register`
--   **Logout**: `POST /logout`
--   **Refresh Token**: `POST /refresh`
+- Semua data diambil dulu; bila satu permintaan gagal, database tidak diubah dan perintah keluar
+  dengan kode 1.
+- ID wilayah Komerce **berbeda** dari ID RajaOngkir lama, dan tidak ada kolom Kabupaten/Kota
+  (`type` menjadi kosong). Bila data lama masih ada, perintah menolak menimpanya.
+  `--replace` mengganti seluruh data (baris yang tidak ada lagi dihapus lunak). Beri tahu klien
+  yang menyimpan ID lama sebelum melakukannya.
 
-### Province
+## Memperbarui pemasangan lama
 
--   **Cari Semua Provinsi**: `GET /search/provinces`
--   **Detail Provinsi Berdasarkan ID**: `GET /search/provinces/{id}`
+1. Cadangkan database. Pastikan PHP minimal 8.3.
+2. `composer install`, lalu hapus `RAJAONGKIR_API_URI` dari `.env` dan isi variabel baru di atas.
+3. Ganti `RAJAONGKIR_API_KEY` dan `JWT_SECRET` (`php artisan jwt:secret --force`). Semua token lama
+   menjadi tidak berlaku.
+4. `php artisan migrate`. Bila akun contoh versi lama masih memakai sandi bawaannya, sandi itu
+   dinonaktifkan. Pasang sandi baru dengan `php artisan user:create <email>`, atau hapus akunnya.
+5. `php artisan optimize:clear`.
 
-### City
+Data wilayah yang sudah tersimpan tetap dipakai apa adanya.
 
--   **Cari Semua Kota**: `GET /search/cities`
--   **Detail Kota Berdasarkan ID**: `GET /search/cities/{id}`
-  
-## Cara Testing
+## Perubahan perilaku yang terlihat klien
 
-Untuk menjalankan unit test, gunakan perintah:
+- Login dengan email tak terdaftar kini `401 Incorrect credentials.`, bukan `404 User not found.`
+- Galat validasi `register` (400) kini objek JSON, bukan string berisi JSON.
+- Sandi `register` minimal 12 karakter.
+- `search/*` dibaca dari database, tidak lagi diteruskan ke RajaOngkir pada setiap permintaan.
 
-```makefile
-php artisan test
+## Pengujian
+
+```bash
+php artisan test        # SQLite dalam memori, tanpa panggilan ke luar
+vendor/bin/pint --test
+composer audit
 ```
+
+## Struktur
+
+- `routes/api.php` daftar endpoint
+- `app/Http/Middleware` pemeriksaan JWT dan pembatas percobaan masuk
+- `app/Repositories` pembacaan data wilayah
+- `app/Services/RajaOngkirClient.php` adaptor API luar
+- `app/Console/Commands` sinkronisasi dan pembuatan akun
+
+Catatan audit: [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) dan
+[`docs/RESEARCH.md`](docs/RESEARCH.md).

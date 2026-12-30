@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\User;
+
 return [
 
     /*
@@ -12,7 +14,6 @@ return [
     | as required, but they're a perfect start for most applications.
     |
     */
-
 
     'defaults' => [
         'guard' => 'api',
@@ -68,7 +69,7 @@ return [
     'providers' => [
         'users' => [
             'driver' => 'eloquent',
-            'model' => App\Models\User::class,
+            'model' => User::class,
         ],
 
         // 'users' => [

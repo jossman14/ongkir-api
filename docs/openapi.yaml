@@ -1,0 +1,232 @@
+openapi: 3.1.0
+info:
+  title: ongkir-api
+  version: "2.0.0"
+  description: >-
+    Daftar provinsi dan kota yang disimpan dari RajaOngkir. Semua jalur memakai awalan /api
+    dan dibatasi 60 permintaan per menit. Kirim header Accept application/json.
+servers:
+  - url: http://127.0.0.1:8000
+security:
+  - bearer: []
+paths:
+  /api/login:
+    post:
+      summary: Masuk dan dapatkan token
+      description: Paling banyak 3 kegagalan per email dan IP, serta 20 per IP, dalam 30 menit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  access_token: { type: string }
+                  token_type: { type: string, const: bearer }
+                  expires_in: { type: integer, description: Detik }
+        "401": { $ref: "#/components/responses/Message" }
+        "422": { $ref: "#/components/responses/Validation" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/register:
+    post:
+      summary: Buat akun lain (perlu token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, password_confirmation]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                email: { type: string, format: email, maxLength: 100 }
+                password: { type: string, minLength: 12 }
+                password_confirmation: { type: string }
+      responses:
+        "200":
+          description: Akun dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  user: { $ref: "#/components/schemas/User" }
+                  token: { type: string, description: Token milik akun baru }
+                  token_type: { type: string, const: bearer }
+                  expires_in: { type: integer }
+        "400": { $ref: "#/components/responses/Validation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/logout:
+    post:
+      summary: Cabut token
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/refresh:
+    post:
+      summary: Tukar token yang masih berlaku dengan token baru
+      responses:
+        "200":
+          description: Token baru
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  authorisation:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      type: { type: string, const: bearer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/search/provinces:
+    get:
+      summary: Daftar provinsi
+      parameters:
+        - { $ref: "#/components/parameters/search" }
+        - { $ref: "#/components/parameters/per_page" }
+        - { $ref: "#/components/parameters/page" }
+      responses:
+        "200":
+          description: Array provinsi
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/PageInfo" }
+            X-Per-Page: { $ref: "#/components/headers/PageInfo" }
+            X-Current-Page: { $ref: "#/components/headers/PageInfo" }
+            X-Last-Page: { $ref: "#/components/headers/PageInfo" }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Province" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Validation" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/search/provinces/{id}:
+    get:
+      summary: Satu provinsi
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Provinsi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Province" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Message" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/search/cities:
+    get:
+      summary: Daftar kota
+      parameters:
+        - { $ref: "#/components/parameters/search" }
+        - { name: province_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { $ref: "#/components/parameters/per_page" }
+        - { $ref: "#/components/parameters/page" }
+      responses:
+        "200":
+          description: Array kota
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/PageInfo" }
+            X-Per-Page: { $ref: "#/components/headers/PageInfo" }
+            X-Current-Page: { $ref: "#/components/headers/PageInfo" }
+            X-Last-Page: { $ref: "#/components/headers/PageInfo" }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/City" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Validation" }
+        "429": { $ref: "#/components/responses/Message" }
+  /api/search/cities/{id}:
+    get:
+      summary: Satu kota
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Kota
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/City" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Message" }
+        "429": { $ref: "#/components/responses/Message" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    search: { name: search, in: query, description: Cocok sebagian pada nama, schema: { type: string, maxLength: 100 } }
+    per_page: { name: per_page, in: query, description: Tanpa per_page dan page semua data dikirim, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+    page: { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000 } }
+  headers:
+    PageInfo: { description: Hanya ada bila per_page atau page dikirim, schema: { type: integer } }
+  responses:
+    Message:
+      description: Pesan
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string }
+    Unauthorized:
+      description: Token tidak ada, tidak sah, atau kedaluwarsa
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: { type: string, const: error }
+              message: { type: string }
+    Validation:
+      description: Kesalahan per kolom
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: { type: array, items: { type: string } }
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+    Province:
+      type: object
+      required: [province_id, province]
+      properties:
+        province_id: { type: string }
+        province: { type: string }
+    City:
+      type: object
+      required: [city_id, province_id, province, type, city_name, postal_code]
+      properties:
+        city_id: { type: string }
+        province_id: { type: string }
+        province: { type: string }
+        type: { type: string, description: Kosong untuk data dari API Komerce }
+        city_name: { type: string }
+        postal_code: { type: string, description: Kosong bila tidak diketahui }
