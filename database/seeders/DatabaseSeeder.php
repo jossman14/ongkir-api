@@ -2,16 +2,15 @@
 
 namespace Database\Seeders;
 
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Seed the application's database.
+     * Tidak ada akun bawaan. Buat akun dengan: php artisan user:create {email}
      */
     public function run(): void
     {
-        $this->call(AdminUserSeeder::class);
+        //
     }
 }
