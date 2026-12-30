@@ -3,32 +3,25 @@
 namespace App\Http\Controllers;
 
 use App\Interfaces\ProvinceInterface;
-
 use Illuminate\Http\Request;
 
 class ProvinceController extends Controller
 {
-    protected $province;
+    public function __construct(protected ProvinceInterface $province) {}
 
-    public function __construct(ProvinceInterface $province)
+    public function index(Request $request)
     {
-        $this->province = $province;
-    }
-
-    public function index()
-    {
-        $provinces = $this->province->all();
-        return response()->json($provinces);
+        return $this->listResponse($request, fn (array $filters) => $this->province->all($filters));
     }
 
     public function show($id)
     {
         $province = $this->province->find($id);
 
-        if (!$province) {
+        if (! $province) {
             return response()->json(['message' => 'Province not found'], 404);
         }
 
-        return response()->json($province);
+        return response()->json($province->toApi());
     }
 }

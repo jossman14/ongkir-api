@@ -1,18 +1,22 @@
 <?php
+
 namespace App\Repositories;
 
 use App\Interfaces\ProvinceInterface;
 use App\Models\Province;
+use App\Repositories\Concerns\FiltersList;
 
 class ProvinceRepository implements ProvinceInterface
 {
-    public function all()
+    use FiltersList;
+
+    public function all(array $filters = [])
     {
-        return Province::all();
+        return $this->listing(Province::query(), 'province', $filters);
     }
 
     public function find($id)
     {
-        return Province::find($id);
+        return $this->isId($id) ? Province::find($id) : null;
     }
 }

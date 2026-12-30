@@ -2,70 +2,111 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Http;
-use App\Models\Province;
 use App\Models\City;
+use App\Models\Province;
+use App\Services\RajaOngkirClient;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 class FetchRajaOngkirData extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
-    protected $signature = 'fetch:rajaongkir_prov_city';
+    protected $signature = 'fetch:rajaongkir_prov_city
+        {--replace : Ganti seluruh data, termasuk bila ID lama sekarang menunjuk wilayah lain}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
     protected $description = 'Fetch Informasi Provinsi dan Kota dari RajaOngkir';
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+    public function handle(RajaOngkirClient $api): int
     {
-        $apiKey = config('services.rajaongkir.key');
-        $baseUri = config('services.rajaongkir.base_uri');
-        
-         $provinceResponse = Http::withHeaders([
-            'key' => $apiKey
-        ])->get($baseUri . 'province'); 
+        // Ambil semuanya dulu; database hanya disentuh bila seluruh permintaan berhasil.
+        try {
+            [$provinces, $cities] = $this->download($api);
 
-        if ($provinceResponse->successful()) {
-            $provincesData = $provinceResponse->json()['rajaongkir']['results'];
-            foreach ($provincesData as $data) {
-                Province::updateOrCreate(['province_id' => $data['province_id']], [
-                    'province' => $data['province']
-                ]);
+            if ($cities === []) {
+                throw new RuntimeException('Sumber tidak mengirim satu kota pun.');
             }
-            $this->info('Provinces data fetched successfully!');
-        } else {
-            $this->error('Failed fetching provinces data');
+        } catch (RuntimeException $e) {
+            $this->error('Gagal mengambil data, database tidak diubah. '.$e->getMessage());
+
+            return self::FAILURE;
         }
 
-        // Dapatkan data kota
-        $cityResponse = Http::withHeaders([
-            'key' => $apiKey 
-        ])->get($baseUri . 'city'); 
+        if (! $this->option('replace') && $this->changesMeaningOfIds($provinces, $cities)) {
+            $this->error('ID yang sudah tersimpan kini menunjuk wilayah lain (ID Komerce berbeda dari RajaOngkir lama).');
+            $this->error('Database tidak diubah. Jalankan dengan --replace bila klien Anda siap memakai ID baru.');
 
-        if ($cityResponse->successful()) {
-            $citiesData = $cityResponse->json()['rajaongkir']['results'];
-            foreach ($citiesData as $data) {
-                City::updateOrCreate(['city_id' => $data['city_id']], [
-                    'province_id' => $data['province_id'],
-                    'province' => $data['province'],
-                    'type' => $data['type'],
-                    'city_name' => $data['city_name'],
-                    'postal_code' => $data['postal_code']
-                ]);
-            }
-            $this->info('Cities data fetched successfully!');
-        } else {
-            $this->error('Failed fetching cities data');
+            return self::FAILURE;
         }
+
+        DB::transaction(function () use ($provinces, $cities) {
+            // upsert lewat query builder mempertahankan ID dari sumber.
+            Province::upsert($provinces, ['province_id'], ['province', 'deleted_at']);
+
+            foreach (array_chunk($cities, 500) as $chunk) {
+                City::upsert($chunk, ['city_id'], ['province_id', 'province', 'type', 'city_name', 'postal_code', 'deleted_at']);
+            }
+
+            if ($this->option('replace')) {
+                City::whereNotIn('city_id', array_column($cities, 'city_id'))->delete();
+                Province::whereNotIn('province_id', array_column($provinces, 'province_id'))->delete();
+            }
+        });
+
+        $empty = array_diff(array_column($provinces, 'province_id'), array_column($cities, 'province_id'));
+
+        if ($empty !== []) {
+            $this->warn('Provinsi tanpa kota dari sumber, ID: '.implode(', ', $empty));
+        }
+
+        $this->info(sprintf('Tersimpan %d provinsi dan %d kota.', count($provinces), count($cities)));
+
+        return self::SUCCESS;
+    }
+
+    private function download(RajaOngkirClient $api): array
+    {
+        $provinces = $cities = [];
+
+        foreach ($api->provinces() as $province) {
+            $provinces[] = [
+                'province_id' => $province['id'],
+                'province' => $province['name'],
+                'deleted_at' => null,
+            ];
+
+            foreach ($api->cities($province['id']) as $city) {
+                $zip = (string) ($city['zip_code'] ?? '');
+
+                $cities[] = [
+                    'city_id' => $city['id'],
+                    'province_id' => $province['id'],
+                    'province' => $province['name'],
+                    'type' => '', // API baru tidak mengirim Kabupaten/Kota
+                    'city_name' => $city['name'],
+                    'postal_code' => in_array($zip, ['', '0'], true) ? null : $zip,
+                    'deleted_at' => null,
+                ];
+            }
+        }
+
+        return [$provinces, $cities];
+    }
+
+    private function changesMeaningOfIds(array $provinces, array $cities): bool
+    {
+        $differs = function ($stored, array $rows, string $key, string $name) {
+            $incoming = array_column($rows, $name, $key);
+
+            foreach ($stored as $id => $current) {
+                if (isset($incoming[$id]) && mb_strtolower($incoming[$id]) !== mb_strtolower($current)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        return $differs(Province::withTrashed()->pluck('province', 'province_id'), $provinces, 'province_id', 'province')
+            || $differs(City::withTrashed()->pluck('city_name', 'city_id'), $cities, 'city_id', 'city_name');
     }
 }

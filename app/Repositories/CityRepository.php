@@ -1,18 +1,28 @@
 <?php
+
 namespace App\Repositories;
 
-use App\Models\City;
 use App\Interfaces\CityInterface;
+use App\Models\City;
+use App\Repositories\Concerns\FiltersList;
 
 class CityRepository implements CityInterface
 {
-    public function all()
+    use FiltersList;
+
+    public function all(array $filters = [])
     {
-        return City::all();
+        $query = City::query();
+
+        if (isset($filters['province_id'])) {
+            $query->where('province_id', $filters['province_id']);
+        }
+
+        return $this->listing($query, 'city_name', $filters);
     }
 
     public function find($id)
     {
-        return City::find($id);
+        return $this->isId($id) ? City::find($id) : null;
     }
 }
