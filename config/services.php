@@ -30,10 +30,10 @@ return [
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
+    // Shipping Cost API RajaOngkir (Komerce). API lama api.rajaongkir.com sudah tidak aktif.
     'rajaongkir' => [
         'key' => env('RAJAONGKIR_API_KEY'),
-        'base_uri' => env('RAJAONGKIR_API_URI'),
-        // 'base_uri' => 'https://api.rajaongkir.com/starter/',
+        'base_url' => env('RAJAONGKIR_BASE_URL', 'https://rajaongkir.komerce.id/api/v1'),
     ],
 
 ];
